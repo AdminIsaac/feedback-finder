@@ -9,7 +9,6 @@ namespace
 
 FeedbackFinderEditor::FeedbackFinderEditor (FeedbackFinderProcessor& p)
     : AudioProcessorEditor (&p),
-      audioProcessor (p),
       spectrum (p.getAnalysis()),
       detectionPanel (p.getAnalysis(), [&p] { return p.getCurrentGainDipDb(); })
 {

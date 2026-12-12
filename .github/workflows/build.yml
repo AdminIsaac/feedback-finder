@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Configure
         run: cmake -S . -B build -A x64
@@ -33,7 +33,7 @@ jobs:
         run: .\build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe statetest
 
       - name: Upload Windows VST3
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: vst3-windows
           path: build/FeedbackFinder_artefacts/Release/VST3/Feedback Finder.vst3
@@ -45,7 +45,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -72,7 +72,7 @@ jobs:
         run: tar -cf vst3-macos.tar -C build/FeedbackFinder_artefacts/Release/VST3 "Feedback Finder.vst3"
 
       - name: Upload Mac VST3
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: vst3-macos
           path: vst3-macos.tar
@@ -85,13 +85,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Download Windows build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: vst3-windows
           path: win/Feedback Finder.vst3
 
       - name: Download Mac build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: vst3-macos
           path: mac
@@ -112,7 +112,7 @@ jobs:
           (cd out && ditto -c -k --keepParent "Feedback Finder.vst3" ../FeedbackFinder-VST3-mac-win.zip)
 
       - name: Upload merged VST3
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: FeedbackFinder-VST3-mac-win
           path: FeedbackFinder-VST3-mac-win.zip

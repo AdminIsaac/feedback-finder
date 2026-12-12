@@ -127,6 +127,7 @@ namespace
                     case T::Deepened:   action = "DEEPEN notch #" + juce::String (act.slot + 1) + " to " + fmt (act.depthDb, 1) + " dB"; break;
                     case T::AtMaxDepth: action = "notch #" + juce::String (act.slot + 1) + " already at max depth"; break;
                     case T::SlotsFull:  action = "all 8 slots full (locked) - no notch"; break;
+                    case T::Ignored:    action = "ignored (music check removed a notch here recently)"; break;
                     case T::None:       break;
                 }
 

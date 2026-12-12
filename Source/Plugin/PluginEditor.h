@@ -20,8 +20,6 @@ private:
 
     void setupSlider (juce::Slider& s, juce::Label& l, const juce::String& name);
 
-    FeedbackFinderProcessor& audioProcessor;
-
     SpectrumDisplay spectrum;
     DetectionPanel detectionPanel;
 

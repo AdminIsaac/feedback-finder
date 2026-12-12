@@ -116,18 +116,19 @@ void SpectrumDisplay::timerCallback()
 
     detections = analysis.getDetections();
 
-    bool notchesChanged = detections.q != curveQ || curveWidth != getWidth()
-                          || detections.maxDepthDb != curveMaxDepthDb;
+    bool notchesChanged = ! exactlyEqual (detections.q, curveQ) || curveWidth != getWidth()
+                          || ! exactlyEqual (detections.maxDepthDb, curveMaxDepthDb);
     for (size_t i = 0; i < curveNotches.size() && ! notchesChanged; ++i)
     {
         const auto& a = curveNotches[i];
         const auto& b = detections.notches[i];
-        notchesChanged = a.active != b.active || a.freqHz != b.freqHz || a.depthDb != b.depthDb;
+        notchesChanged = a.active != b.active || ! exactlyEqual (a.freqHz, b.freqHz)
+                         || ! exactlyEqual (a.depthDb, b.depthDb);
     }
     if (notchesChanged)
         rebuildNotchCurve();
 
-    if (sampleRate != mappedSampleRate)
+    if (! exactlyEqual (sampleRate, mappedSampleRate))
         rebuildColumnMap();
 
     for (size_t x = 0; x < columns.size(); ++x)

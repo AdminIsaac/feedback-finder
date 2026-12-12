@@ -2,9 +2,15 @@
 
 #include <array>
 #include <cmath>
+#include <functional>
 #include "DSP/SpectrumAnalyser.h"
 #include "DSP/FeedbackDetector.h"
 #include "DSP/NotchPlanner.h"
+
+// Exact comparison on purpose: used only to notice "has this value changed
+// at all", never to compare results of calculations.
+template <typename T>
+inline bool exactlyEqual (T a, T b) { return std::equal_to<T>{} (a, b); }
 
 // The complete "brain": spectrum -> detector -> notch planner.
 //
@@ -64,9 +70,14 @@ struct ControllerSettings
 
     bool operator== (const ControllerSettings& o) const
     {
-        return mode == o.mode && sensitivity == o.sensitivity && persistenceMs == o.persistenceMs
-            && maxDepthDb == o.maxDepthDb && q == o.q && releaseSec == o.releaseSec
-            && emergencyMaxDepthDb == o.emergencyMaxDepthDb && gainDip == o.gainDip;
+        return mode == o.mode
+            && exactlyEqual (sensitivity, o.sensitivity)
+            && exactlyEqual (persistenceMs, o.persistenceMs)
+            && exactlyEqual (maxDepthDb, o.maxDepthDb)
+            && exactlyEqual (q, o.q)
+            && exactlyEqual (releaseSec, o.releaseSec)
+            && exactlyEqual (emergencyMaxDepthDb, o.emergencyMaxDepthDb)
+            && gainDip == o.gainDip;
     }
     bool operator!= (const ControllerSettings& o) const { return ! (*this == o); }
 };
@@ -211,7 +222,7 @@ private:
 
             const float lvl = levelNear (db, s.freqHz);
 
-            if (c.createdSec != s.createdSec)
+            if (! exactlyEqual (c.createdSec, s.createdSec))
             {
                 c = NotchCheck {};
                 c.createdSec = s.createdSec;
@@ -221,7 +232,7 @@ private:
                 c.lastDepthChangeSec = timeSec;
             }
 
-            if (s.depthDb != c.lastDepthDb)
+            if (! exactlyEqual (s.depthDb, c.lastDepthDb))
             {
                 c.lastDepthDb = s.depthDb;
                 c.lastDepthChangeSec = timeSec;
