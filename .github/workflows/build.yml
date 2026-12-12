@@ -1,0 +1,120 @@
+# Builds Feedback Finder on Windows and macOS, runs the self-tests on both,
+# and merges the two into ONE "Feedback Finder.vst3" that works on Windows
+# (Contents/x86_64-win) and on Intel + Apple Silicon Macs (Contents/MacOS).
+#
+# Download: the run's page on GitHub -> "Artifacts" -> FeedbackFinder-VST3-mac-win
+
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows build + selftest
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Selftest
+        run: .\build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe selftest
+
+      - name: State test
+        run: .\build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe statetest
+
+      - name: Upload Windows VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: vst3-windows
+          path: build/FeedbackFinder_artefacts/Release/VST3/Feedback Finder.vst3
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS universal build + selftest
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Check the binary (both architectures, signed)
+        run: |
+          BUNDLE="build/FeedbackFinder_artefacts/Release/VST3/Feedback Finder.vst3"
+          lipo -archs "$BUNDLE/Contents/MacOS/Feedback Finder"
+          lipo "$BUNDLE/Contents/MacOS/Feedback Finder" -verify_arch x86_64 arm64
+          otool -l "$BUNDLE/Contents/MacOS/Feedback Finder" | grep -A3 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" | head -n 8
+          codesign --verify --deep --strict --verbose=2 "$BUNDLE"
+
+      - name: Selftest
+        run: ./build/FeedbackFinderCLI_artefacts/Release/FeedbackFinderCLI selftest
+
+      - name: State test
+        run: ./build/FeedbackFinderCLI_artefacts/Release/FeedbackFinderCLI statetest
+
+      # tar keeps the executable bit and symlinks; a plain artifact upload doesn't.
+      - name: Pack Mac VST3
+        run: tar -cf vst3-macos.tar -C build/FeedbackFinder_artefacts/Release/VST3 "Feedback Finder.vst3"
+
+      - name: Upload Mac VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: vst3-macos
+          path: vst3-macos.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  merge:
+    name: Merge into one VST3 (Windows + Mac)
+    needs: [ windows, macos ]
+    runs-on: macos-latest
+    steps:
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: vst3-windows
+          path: win/Feedback Finder.vst3
+
+      - name: Download Mac build
+        uses: actions/download-artifact@v4
+        with:
+          name: vst3-macos
+          path: mac
+
+      - name: Merge
+        run: |
+          set -e
+          mkdir out
+          tar -xf mac/vst3-macos.tar -C out
+          B="out/Feedback Finder.vst3"
+          # Windows binary next to the Mac one. Contents/Resources (moduleinfo.json)
+          # comes from the Mac build; the class IDs are identical on both.
+          cp -R "win/Feedback Finder.vst3/Contents/x86_64-win" "$B/Contents/"
+          # Re-sign (ad-hoc) so the signature covers the finished bundle.
+          codesign --force --deep --sign - "$B"
+          codesign --verify --deep --strict --verbose=2 "$B"
+          find "$B" -print
+          (cd out && ditto -c -k --keepParent "Feedback Finder.vst3" ../FeedbackFinder-VST3-mac-win.zip)
+
+      - name: Upload merged VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: FeedbackFinder-VST3-mac-win
+          path: FeedbackFinder-VST3-mac-win.zip
+          if-no-files-found: error
+          retention-days: 30

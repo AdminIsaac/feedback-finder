@@ -1,0 +1,18 @@
+# Build output
+build/
+out/
+dist/
+.vs/
+*.user
+
+# Generated test audio
+test-signals/
+stress-output/
+*.wav
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# OS junk
+.DS_Store
+Thumbs.db
