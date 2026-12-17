@@ -1,6 +1,6 @@
-﻿# Feedback Finder
+# Feedback Finder
 
-[![Build](https://github.com/AdminIsaac/FeedbackFinderVST3/actions/workflows/build.yml/badge.svg)](https://github.com/AdminIsaac/FeedbackFinderVST3/actions/workflows/build.yml)
+[![Build](https://github.com/AdminIsaac/feedback-finder/actions/workflows/build.yml/badge.svg)](https://github.com/AdminIsaac/feedback-finder/actions/workflows/build.yml)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20(Intel%20%2B%20Apple%20Silicon)-blue)
 ![Format](https://img.shields.io/badge/format-VST3%20%2B%20Standalone-informational)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green)
@@ -37,7 +37,7 @@ It does the job of the hardware "feedback eliminator" boxes found in many PA rac
 
 ## Download and install
 
-Every push to `main` produces a ready-to-use bundle. Open the latest green run under **[Actions → Build](https://github.com/AdminIsaac/FeedbackFinderVST3/actions/workflows/build.yml)** and download the **FeedbackFinder-VST3-mac-win** artifact (you need to be signed in to GitHub). Unzip it, then unzip the zip inside it, and you have `Feedback Finder.vst3`.
+Every push to `main` produces a ready-to-use bundle. Open the latest green run under **[Actions → Build](https://github.com/AdminIsaac/feedback-finder/actions/workflows/build.yml)** and download the **FeedbackFinder-VST3-mac-win** artifact (you need to be signed in to GitHub). Unzip it, then unzip the zip inside it, and you have `Feedback Finder.vst3`.
 
 The same bundle works on both systems. It contains `Contents/x86_64-win` for Windows and a universal `Contents/MacOS` binary for Macs, and each host loads only its own part.
 
