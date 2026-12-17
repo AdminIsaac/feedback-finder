@@ -1,4 +1,4 @@
-﻿#include "Plugin/PluginEditor.h"
+#include "Plugin/PluginEditor.h"
 
 namespace
 {
@@ -97,7 +97,7 @@ void FeedbackFinderEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawText ("Stage 7: strong-feedback protection", header,
+    g.drawText ("v" JucePlugin_VersionString "  |  automatic feedback suppression", header,
                 juce::Justification::centredRight);
 }
 

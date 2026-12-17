@@ -1,3 +1,9 @@
+# Design brief
+
+The original requirements Feedback Finder was built against, written before any code. Stages 1-6 below were delivered as described. Stage 7 grew into strong-feedback protection (the emergency path, emergency depth, the music self-check and the safety gain dip) and the cross-platform Windows + macOS build. See the main [README](../README.md) for how it all works.
+
+---
+
 I want you to build a free feedback-suppression audio plugin for live sound, as a VST3 for Windows. I'm a Computer Systems Engineering student. Write all the code, set up the build, and explain clearly what I need to do at each step. Don't assume I know JUCE.
 
 ## My setup

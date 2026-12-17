@@ -11,7 +11,7 @@
 // - A full-scale sine wave reads close to 0 dB at its peak bin.
 //
 // This class knows nothing about the plugin, so the command-line test tool
-// (stage 3) can use exactly the same analysis code.
+// can use exactly the same analysis code.
 //
 // It isn't real-time safe to construct (it allocates), but process() never
 // allocates. In the plugin it runs on a background thread, not the audio thread.

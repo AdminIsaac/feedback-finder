@@ -1,236 +1,57 @@
 ﻿# Feedback Finder
 
-A free feedback-suppression plugin (VST3 + Standalone) for live sound, built with JUCE and CMake.
+[![Build](https://github.com/AdminIsaac/FeedbackFinderVST3/actions/workflows/build.yml/badge.svg)](https://github.com/AdminIsaac/FeedbackFinderVST3/actions/workflows/build.yml)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20(Intel%20%2B%20Apple%20Silicon)-blue)
+![Format](https://img.shields.io/badge/format-VST3%20%2B%20Standalone-informational)
+![License](https://img.shields.io/badge/license-AGPL--3.0-green)
 
-**Current stage: 7a. Strong-feedback protection: an emergency fast path for runaway howls, emergency notch depth, clipping-aware detection, a music self-check, and an optional safety gain dip.**
+**Feedback Finder is a free, real-time feedback suppressor for live sound**: an audio plugin that listens to a microphone channel, recognises the onset of acoustic feedback (the howl when a mic picks up its own speaker), and removes it with narrow notch filters before the audience hears more than a chirp. It leaves the music and voices alone.
 
-## Controls
+It does the job of the hardware "feedback eliminator" boxes found in many PA racks, as a VST3 plugin for Reaper or any other VST3 host. It is written in C++17 with [JUCE](https://juce.com), and designed for a small live event running on an ordinary laptop with integrated graphics.
 
-| Control | Range (default) | What it does |
-|---|---|---|
-| Mode | Ring-out / **Live** / Freeze | **Ring-out**: fast and sensitive, for setup before the event. Its notches are *locked*. **Live**: needs stronger evidence. Its notches are *floating* and slowly release. **Freeze**: stops detecting and keeps every notch exactly as it is. |
-| Sensitivity | 0â€“100 % (**50**) | Higher catches quieter, less sharp peaks. |
-| Persistence | 100â€“1000 ms (**300**) | How long a peak must last before it counts. Ring-out uses 0.7Ã— this, Live 1.5Ã—. |
-| Max depth | -3 to -24 dB (**-12**) | The deepest a notch normally goes. |
-| Emergency depth | -12 to -48 dB (**-32**) | Strong feedback only: how deep a notch may go while a howl is running away, or is still *growing* at Max depth. It relaxes back to Max depth about 4 s after the howl stops, even for locked notches. Set it to the same value as Max depth to switch it off. It's never exceeded. |
-| Width (Q) | 10 (wide) to 60 (narrow) (**40**) | Notch width. 40 is barely audible on voice. |
-| Release (Live) | 5â€“120 s (**30**) | Live mode only: how long a floating notch takes to recover from max depth to 0 dB, starting 5 s after its feedback stops. |
-| Gain dip | on / **off** | Last resort, off by default. While a runaway howl is being fought, it turns the whole signal down by up to 6 dB (in about 30 ms), then brings it back over about 1.5 s. It never triggers on music or on slowly building feedback. |
-| Clear floating notches | button | Removes all floating notches. Locked ones stay. |
-| Clear all notches | button | Removes every notch, including locked ring-out notches. |
-| locked / floating pill | click | Toggles the lock on one notch. Locked notches never release and are never replaced. |
+**Highlights**
 
-**Everything saves with the Reaper project**: all controls and every notch (frequency, depth, locked or floating). Reopen the project and the ring-out notches are back.
+- **Automatic detection** from a 4096-point FFT. Six independent tests separate feedback (one pure, steady, growing tone) from music (notes with harmonics, vibrato and decay).
+- **An emergency fast path for runaway howls.** In the room simulator, a sudden +12 dB fader shove is under control in **0.35 s**, and a +16 dB shove with input clipping in **1.25 s**.
+- **A closed-loop music self-check**: notches that turn out to be sitting on music are found and removed automatically.
+- **Zero added latency, real-time safe**: no allocation, locks or system calls on the audio thread. All analysis runs on a background thread fed by a lock-free FIFO.
+- **Click-free filtering**: every gain, frequency and Q change glides. The filters can only cut, never boost.
+- **Ring-out, Live and Freeze modes**, per-notch locking, and full save/restore with the DAW project.
+- **One plugin bundle for Windows and macOS** (Intel and Apple Silicon), built, tested and merged by GitHub Actions.
+- **Tested in simulation**: a command-line tool runs synthetic feedback, a closed-loop room simulator and an hour of generated music through exactly the same DSP code as the plugin, with an automated self-test on every push.
 
-## How the notches work
+---
 
-- A new notch starts at **-3 dB**. If the feedback continues, it deepens by 3 dB at a time (every 0.25 s in Ring-out, 0.6 s in Live) up to **Max depth**.
-- **Strong feedback (emergency):** a runaway howl gets a notch at **-6 dB** within about 0.1 s, deepening by 6 dB every 0.1 s until the howl collapses, down to **Emergency depth** at most. Feedback that is still growing at Max depth may also go past it, at the normal pace. Once the howl has been gone for about 4 s, the notch relaxes back up to Max depth at 2 dB/s.
-- A detection close to an existing notch (within the notch's own bandwidth, f/Q) deepens that notch instead of adding a new one. So overlapping notches can never add up to more than the limit.
-- **Music self-check:** the plugin analyses the signal *before* its own notches. Real feedback travels round the loop, so notching it makes it drop at the input. Music doesn't: a held note stays at exactly the same level however deep the notch is. So a notch whose input level hasn't moved after being deepened by 6 dB is removed, and that frequency is left alone for 30 s. This applies in Ring-out and Live. Notches you lock yourself, and notches loaded from a saved project, are never removed this way. Neither are very loud tones (above -15 dBFS), since saturated feedback can look steady too.
-- When all 8 slots are full, Live mode replaces the shallowest floating notch. Ring-out mode never replaces anything; if that happens, clear some notches or lower the gain.
-- Every change glides smoothly (about 60 ms). A notch that moves to a new frequency fades out first, jumps while silent and fades back in, so there are no clicks or sweeps.
-- The filters only ever cut, never boost, and add no latency.
+## Contents
 
-The display shows:
-- **Warning light:** red while feedback is detected, **orange "EMERGENCY!"** while a runaway howl is being fought, blue in Freeze.
-- **Status line:** "GAIN DIP -x dB" while the gain dip is active, or how many notches the music check has removed.
-- **Detected list:** frequencies found in the last 5 s.
-- **Spectrum markers:** red lines for active feedback, orange for recent.
-- **Yellow curve:** the combined notch response, on its own 0 to -36 dB scale. The dashed line is Max depth. Any part of the curve deeper than that (emergency depth) is drawn in **orange-red**.
-- **NOTCHES list:** each notch with its lock toggle. A depth shown in orange-red is emergency depth.
+1. [Download and install](#download-and-install)
+2. [Using it](#using-it)
+3. [How it works](#how-it-works)
+4. [Testing and validation](#testing-and-validation)
+5. [Building from source](#building-from-source)
+6. [Project layout](#project-layout)
+7. [Limitations](#limitations)
+8. [License and credits](#license-and-credits)
 
-## How to do a ring-out safely
+---
 
-A ring-out finds the frequencies where your room and speakers want to feed back, before anyone arrives, so they're already notched when the event starts.
+## Download and install
 
-**Before you start**
-1. Put Feedback Finder on each vocal mic channel (or on the master bus if you only have one). Set **Mode = Ring-out**, Max depth -12 dB, Width 40.
-2. **Turn the master fader (or amp) all the way down.** Set the mic channel's gain to its normal level.
-3. Stand where the performer will stand. Point the mic the way it will be used. Wear hearing protection if you have it.
-4. **Keep one hand on the master fader for the whole procedure.** If anything gets loud, pull it down first and think second.
+Every push to `main` produces a ready-to-use bundle. Open the latest green run under **[Actions → Build](https://github.com/AdminIsaac/FeedbackFinderVST3/actions/workflows/build.yml)** and download the **FeedbackFinder-VST3-mac-win** artifact (you need to be signed in to GitHub). Unzip it, then unzip the zip inside it, and you have `Feedback Finder.vst3`.
 
-**Ringing out**
-1. Raise the master fader **slowly** until the speakers are at a quiet speaking level. Talk into the mic ("one, two, check").
-2. Keep raising it **a little at a time**, pausing a few seconds after each step.
-3. When a tone starts to ring, the light goes red, a notch appears in the list and the ring dies away. **Pause there** until it's quiet, then continue raising.
-4. If a ring doesn't die away within about 2 seconds, or anything gets loud: **pull the master fader down immediately.** Wait, then continue more slowly.
-5. Stop when you're **3â€“6 dB above** the level you'll need for the event, or once 5â€“6 notches are in use. Don't use all 8: leave some for Live mode.
-6. Bring the fader back down to the normal event level.
+The same bundle works on both systems. It contains `Contents/x86_64-win` for Windows and a universal `Contents/MacOS` binary for Macs, and each host loads only its own part.
 
-**After the ring-out**
-1. The ring-out notches are **locked**. Check the list: they should show "locked".
-2. Switch **Mode = Live** for the event. Locked notches stay; Live mode adds floating notches only if something new rings.
-3. **Save the Reaper project.** The notches are saved with it.
-4. If the stage layout or mic positions change a lot, press **Clear all notches** and do the ring-out again.
+### Windows
 
-**Rules of thumb**
-- Never ring out at full volume in one go. Feedback grows fast once it starts.
-- If a notch reaches max depth and the ring still comes back, you're simply too loud for that mic position. Lower the gain or move the speaker or mic. No notch filter can fix that.
-- Emergency depth is a safety net for accidents during the event (someone pushes a fader, a mic is pointed at a speaker). It is **not** a way to ring out louder. If you see orange-red notches during the ring-out, you've gone too far: bring the fader down.
-- Fewer, shallower notches sound better. If the voice starts to sound thin, you have too many: clear and redo the ring-out at a slightly lower level.
-
-## How it's organised
-
-| Folder | What's in it |
-|---|---|
-| `Source/DSP/` | Code with no dependency on the plugin: the FFT spectrum analyser, `FeedbackDetector` (finds feedback) and `NotchPlanner` (decides notch slots and depths). The detector and planner are plain C++ with no JUCE. |
-| `Source/Plugin/` | The plugin: audio processor, analysis thread and lock-free FIFO, and the GUI |
-| `Tools/FeedbackFinderCLI/` | Command-line test tool that uses the same detector and planner |
-
-## How detection works
-
-A peak counts as feedback only when all of these hold over the persistence window (300 ms by default; Ring-out uses 0.7Ã— that, Live 1.5Ã—):
-
-1. **Sharp**: it stands well above the nearby bins (peak-to-neighbour ratio, PNR).
-2. **Persistent**: it's present in almost every frame of the window.
-3. **Steady pitch**: the frequency barely moves (vibrato fails this).
-4. **Not fading**: the level is flat or rising over the whole window *and* over its recent half, with a smooth trend.
-5. **Pure**: there's no harmonic pattern. It checks 2f and 3f, and whether the peak could be overtone *n* (up to 16) of a note at f/n, which requires an adjacent partial plus one more. Harmonic matches must be real local maxima within about Â±0.4 bin.
-
-6. **Not an overtone of something louder**: a peak with a much louder, sharp peak at f/2 â€¦ f/8 is a harmonic of that tone (for example clipping distortion of a howl) and is never notched by itself.
-
-The frequency is refined with parabolic interpolation, which is accurate to about 0.2 Hz on the test files.
-
-**Emergency path (runaway howls).** When someone shoves a fader, a howl can go from silence to full level in about 0.1 s, long before the normal persistence window fills up. So a separate check marks a peak as *runaway* when any of these happen:
-- **Exponential growth:** it climbs by at least 2 dB per frame (about 90 dB/s) for 3+ frames. The rises must be steady (within 2:1 of each other), the pitch must stay locked (under about 1.3 Hz movement per frame), and it must end 15 dB above where it started and 10 dB above anything that frequency did in the last few seconds.
-- **Already saturated:** it is very loud (above -12 dBFS), rock-steady in pitch and level for 0.2 s, extremely sharp, and its only harmonics look like clipping (3f with no 2f).
-
-A runaway peak is notched immediately and keeps being deepened while it is still within 10 dB of its loudest. Its harmonics are treated as clipping distortion, not as a musical note. Music doesn't pass these tests: a note's attack is lumpy and levels off, and voices, flutes, organs and pianos all have a strong 2f.
-
-## Command-line test tool
-
-After building, the tool is at `build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe`.
+Close your DAW, then run this from a PowerShell window opened **as Administrator**:
 
 ```powershell
-.\build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe selftest
+Copy-Item -Recurse -Force ".\Feedback Finder.vst3" "C:\Program Files\Common Files\VST3\"
 ```
 
-This generates the test WAVs into `test-signals\`, analyses them in both modes and prints PASS or FAIL for each check.
+### macOS (10.13 or newer, Intel or Apple Silicon)
 
-```powershell
-.\build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe analyse test-signals\feedback_growing_48k.wav --mode ringout
-```
-
-`loopsim [live]` simulates a real feedback loop: a room with resonances at 2480 and 790 Hz, a 10 ms speaker-to-mic delay, and loop gain rising from 0.3 to 1.7 over 30 s. It runs once without the plugin (it howls) and once with it, then writes `test-signals\loop_without_plugin.wav` and `loop_with_plugin.wav` so you can listen to the difference. The selftest includes these runs.
-
-`stress [live] [scenario] [--dip] [--emax <dB>] [--maxdepth <dB>] [--verbose] [--debug <Hz>]` runs the strong-feedback scenarios, each with and without the plugin, and writes WAVs into `stress-output\`:
-
-| Scenario | What happens |
-|---|---|
-| `rising` | slow push: loop gain 0.3 â†’ 1.7 over 30 s |
-| `hot` | very hot: loop gain 0.3 â†’ 2.5, and the input clips |
-| `jump` | fader shove: +12 dB in one go at 4 s |
-| `jumpclip` | worst case: +16 dB in one go, and the input clips |
-| `jumpback` | +16 dB shove for 4 s, then back (emergency depth must relax afterwards) |
-| `drift` | moving mic: the 2480 Hz resonance wanders Â±60 Hz |
-| `music` | a church band playing while the loop gain rises |
-
-Results with default settings:
-
-| | Before stage 7 | Now |
-|---|---|---|
-| `jump` | howled for 16 s, never controlled | under control in **0.35 s** |
-| `jumpclip` | howled for 16 s, never controlled | under control in **1.25 s** (0.5 s with the gain dip) |
-| `music`, Ring-out | false -12 dB notch on a chord note | no false notches |
-
-`musicsweep [n]` runs *n* different random church-band mixes (pads, choir with vibrato, piano with reverb tails, nearly pure flute with some straight-held notes) through both modes at both sample rates. Any detection at all counts as a false positive. The last run was 120 runs (an hour of music) with **0** false detections.
-
-`peaks <file.wav> <seconds>` lists the 12 strongest spectral peaks at that moment.
-
-`statetest` checks the plugin engine's save/restore, lock, clear and Freeze behaviour across threads, including saving a project right after loading it.
-
-`enginetest <file.wav> [ringout|freeze]` runs a file through the plugin's own threaded engine, the same code path as in Reaper, and prints when the warning light and list change.
-
-Options for `analyse`: `--mode live|ringout`, `--sensitivity 0..1`, `--persistence <ms>`, `--maxdepth <dB>`, `--verbose` (print every frame with a detection), and `--debug <Hz>` (print every test, frame by frame, for the peak nearest that frequency, to see *why* something is or isn't detected).
-
-You can analyse your own recordings too. Reaper can render any WAV, mono or stereo, at 44.1 or 48 kHz.
-
-Test files:
-
-| File | Content | Expected |
-|---|---|---|
-| `feedback_growing_48k/44k` | 2512.3 Hz sine growing 8 dB/s from -50 dBFS | caught within 2.5 s, exact frequency |
-| `feedback_low_48k` | 187.4 Hz growing sine | caught, exact frequency |
-| `musical_notes_48k` | sung notes with vibrato, decaying keyboard notes, steady organ notes | nothing detected |
-| `sine_in_music_48k` | random chords, bass and loud noise, with 1150 Hz growing underneath | only 1150 Hz, within 3 s |
-| `sine_on_harmonic_48k` | the same music, tone at 1234.7 Hz = exactly 5 Ã— B3, a note in the music | caught eventually (hard case) |
-| `music_bed_48k/44k` | 30 s church-band mix: bass, pads, choir with vibrato, piano with long tails, nearly pure flute | nothing detected |
-
-Note: `analyse` only reads a file. In a WAV, the feedback keeps growing no matter what notch is "applied", so the notch keeps deepening to the maximum. Use `loopsim` to see the notches actually stopping feedback.
-
-The audio thread only copies samples into a lock-free FIFO. A background thread runs the 4096-point FFT (75 % overlap), and the GUI redraws at most 30 times per second. The audio passing through is never delayed.
-
-## 1. Install the tools (one time)
-
-You need three things. Open PowerShell and check each one:
-
-| Tool | Check command | Needed for |
-|---|---|---|
-| Git | `git --version` | CMake uses it to download JUCE |
-| CMake 3.22+ | `cmake --version` | Generates the Visual Studio project |
-| Visual Studio 2022 with "Desktop development with C++" | open *Visual Studio Installer* | The C++ compiler (MSVC) |
-
-To install whatever is missing, run these in PowerShell. Each one can take a while, and Visual Studio can take 20â€“40 minutes.
-
-```powershell
-winget install --id Git.Git -e
-winget install --id Kitware.CMake -e
-winget install --id Microsoft.VisualStudio.2022.Community -e --override "--add Microsoft.VisualStudio.Workload.NativeDesktop --includeRecommended --passive --wait"
-```
-
-If you already have Visual Studio 2022 without the C++ part: open **Visual Studio Installer**, click **Modify**, tick **Desktop development with C++**, then click **Modify** again.
-
-**Close PowerShell and open a new window afterwards**, so it picks up the new PATH.
-
-## 2. Build
-
-From the project folder:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-```
-
-The first build downloads JUCE (about 100 MB) and compiles it, which takes around 5â€“10 minutes. Later builds are much faster.
-
-Output:
-
-- VST3: `build\FeedbackFinder_artefacts\Release\VST3\Feedback Finder.vst3` (this is a *folder*, so copy the whole thing)
-- Standalone: `build\FeedbackFinder_artefacts\Release\Standalone\Feedback Finder.exe`
-
-If you'd rather use the Visual Studio editor, you can open `build\FeedbackFinder.sln` after the first build.
-
-## 3. Install the VST3
-
-Copying into `C:\Program Files` needs admin rights. Right-click PowerShell, choose **Run as administrator**, `cd` into the project folder, then run:
-
-```powershell
-Copy-Item -Recurse -Force ".\build\FeedbackFinder_artefacts\Release\VST3\Feedback Finder.vst3" "C:\Program Files\Common Files\VST3\"
-```
-
-Close Reaper (or remove the plugin from all tracks) before copying over an older version. Otherwise Windows may report the file as in use.
-
-## 4. Rescan in Reaper
-
-1. **Options â†’ Preferences** (Ctrl+P), then **Plug-ins â†’ VST**.
-2. Make sure `C:\Program Files\Common Files\VST3` is in the VST plug-in paths list.
-3. Click **Re-scan** and choose **Re-scan VST paths for new/modified plug-ins**. If the plugin still doesn't show up, use **Clear cache and re-scan**.
-4. Click **OK**, then on a track click **FX** and search for `Feedback Finder`. It's listed as *VST3: Feedback Finder (FeedbackFinder)*.
-
-## 5. Mac (Intel or Apple Silicon): no building needed
-
-GitHub builds the Mac version for you. Every push runs `.github/workflows/build.yml`, which:
-1. builds and self-tests the plugin on a Windows machine and a Mac in the cloud,
-2. merges both into **one** `Feedback Finder.vst3` that works on Windows *and* on Macs (Intel and Apple Silicon, macOS 10.13 or newer).
-
-The bundle contains `Contents/x86_64-win` (Windows) and `Contents/MacOS` (Mac), and each computer only loads its own part. It's ad-hoc signed, not notarized by Apple, so macOS blocks it until you unblock it (step 3 below).
-
-**Download**
-1. On GitHub, open the repository, then **Actions â†’ Build**, then the latest run with a green tick.
-2. Scroll down to **Artifacts** and download **FeedbackFinder-VST3-mac-win**. You must be signed in to GitHub.
-3. Unzip it on the Mac (double-click in Finder). You get `FeedbackFinder-VST3-mac-win.zip`; double-click that too, and you get the `Feedback Finder.vst3` bundle.
-
-**Install** (Reaper closed). Open **Terminal** and run these, assuming the bundle is in Downloads:
+The plugin is ad-hoc signed but not notarized by Apple, so macOS blocks it until you remove the download quarantine. Close your DAW, then run this in Terminal (assuming the bundle is in Downloads):
 
 ```sh
 mkdir -p ~/Library/Audio/Plug-Ins/VST3
@@ -240,24 +61,322 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Feedback Finder.vs
 chmod +x ~/Library/Audio/Plug-Ins/VST3/"Feedback Finder.vst3"/Contents/MacOS/*
 ```
 
-The `xattr` line removes the "downloaded from the internet" block. Without it, macOS says the plugin "can't be opened" or that it is damaged. The `chmod` line is only needed for a bundle that was zipped on Windows (with `merge-vst3.ps1`); it's harmless otherwise.
+Without the `xattr` line, macOS reports the plugin as "damaged" or says it "can't be opened". The `chmod` line only matters for bundles zipped on Windows (see [`merge-vst3.ps1`](merge-vst3.ps1)) and is harmless otherwise. Your DAW also needs microphone access: **System Settings → Privacy & Security → Microphone**.
 
-**Rescan in Reaper (Mac)**
-1. **Reaper â†’ Settings** (Cmd+,), then **Plug-ins â†’ VST**.
-2. Make sure `~/Library/Audio/Plug-Ins/VST3` is in the VST plug-in paths list.
-3. Click **Re-scan** and choose **Re-scan VST paths for new/modified plug-ins** (or **Clear cache and re-scan**).
-4. On a track click **FX** and search for `Feedback Finder`.
+### Rescan in Reaper
 
-**Microphone access.** Reaper itself must be allowed to use the microphone: **System Settings â†’ Privacy & Security â†’ Microphone â†’ Reaper** on. (The plugin uses Reaper's audio; only the Standalone app asks for access itself, with its own message.)
+1. Open **Options → Preferences** (Windows, Ctrl+P) or **REAPER → Settings** (macOS, Cmd+,), then **Plug-ins → VST**.
+2. Check that the VST3 folder above is in the plug-in paths.
+3. Click **Re-scan → Re-scan VST paths for new/modified plug-ins**. If the plugin still doesn't appear, use **Clear cache and re-scan**.
+4. On a track, click **FX** and search for `Feedback Finder`.
 
-**Using the same bundle on Windows:** copy the downloaded `Feedback Finder.vst3` folder to `C:\Program Files\Common Files\VST3` as in step 3. Reaper projects saved on either computer open on the other, with all settings and notches.
+Projects saved on one system open on the other with all settings and notches intact.
 
-**Combining a Mac build with your own Windows build**
+---
 
-If you have changed the code and built it on Windows, you can put your Windows build into a downloaded Mac bundle:
+## Using it
+
+Put Feedback Finder on each vocal mic channel, or on the master bus if there is only one mic.
+
+### Modes
+
+| Mode | Use it for | Behaviour |
+|---|---|---|
+| **Ring-out** | Setting up, before the audience arrives | Fast and sensitive. Its notches are **locked**: they never release and are never replaced. |
+| **Live** (default) | During the event | Needs stronger evidence before acting. Its notches are **floating**: they release slowly once the feedback has gone, and the shallowest one is replaced if all 8 slots are full. Locked ring-out notches stay. |
+| **Freeze** | When nothing should change | Stops detecting and keeps every notch exactly as it is. |
+
+### Controls
+
+| Control | Range (default) | What it does |
+|---|---|---|
+| Sensitivity | 0–100 % (**50**) | Higher catches quieter, less sharp peaks. |
+| Persistence | 100–1000 ms (**300**) | How long a peak must last before it counts. Ring-out uses 0.7× this, Live 1.5×. |
+| Max depth | −3 to −24 dB (**−12**) | The deepest a notch normally goes. |
+| Emergency depth | −12 to −48 dB (**−32**) | How deep a notch may go while a howl is running away, or is still growing at Max depth. It relaxes back to Max depth about 4 s after the howl stops. Set it equal to Max depth to disable it. |
+| Width (Q) | 10 (wide) to 60 (narrow) (**40**) | Notch width. At Q 40 a notch is about 1/40 of its centre frequency wide, which is barely audible on voice. |
+| Release (Live) | 5–120 s (**30**) | How long a floating notch takes to recover from Max depth to 0 dB, starting 5 s after its feedback stops. |
+| Gain dip | on / **off** | A last resort. While a runaway howl is being fought, it turns the whole signal down by up to 6 dB, then restores it over about 1.5 s. It never triggers on music or on slowly building feedback. |
+| Clear floating / Clear all | buttons | Remove the floating notches only, or every notch. |
+| locked / floating pill | click | Toggles the lock on one notch. |
+
+### Display
+
+- **Warning light**: red while feedback is being detected, orange **EMERGENCY!** during a runaway howl, blue in Freeze.
+- **Spectrum** (at most 30 fps): red markers for active feedback, orange for recent detections.
+- **Notch curve**: the combined response of all notches. The dashed line is Max depth; anything deeper (emergency depth) is drawn orange-red.
+- **Notch list**: the frequency, depth and lock state of each of the 8 slots.
+- **Status line**: the current gain dip, or how many notches the music self-check has removed.
+
+### How to ring out safely
+
+A ring-out finds the frequencies where your room wants to feed back *before* the event, so they are already notched when it starts.
+
+1. Set **Mode = Ring-out**, Max depth −12 dB, Width 40. **Turn the master fader all the way down** and set the mic gain to its normal level.
+2. Stand where the performer will stand, holding the mic the way it will be used. Wear hearing protection if you have it. **Keep one hand on the master fader throughout.**
+3. Raise the master **slowly** while talking into the mic, pausing a few seconds after each step.
+4. When a tone starts to ring, the light goes red, a notch appears and the ring dies away. Wait until it's quiet, then continue.
+5. If a ring doesn't die away within about 2 s, or anything gets loud, **pull the fader down immediately**, then continue more slowly.
+6. Stop 3–6 dB above the level you'll need, or once 5–6 notches are in use. Leave a few slots free for Live mode.
+7. Bring the fader back down, switch to **Live**, and **save the project**. The notches are saved with it.
+
+Rules of thumb:
+- If a notch at Max depth doesn't stop a ring, the system is simply too loud for that mic position. Lower the gain or move the mic or speaker; no notch filter can fix that.
+- Emergency depth is a safety net for accidents during the event, not a way to ring out louder. If notches turn orange-red during a ring-out, you've gone too far.
+- Fewer, shallower notches sound better. If voices start to sound thin, clear everything and ring out again at a slightly lower level.
+
+---
+
+## How it works
+
+### Architecture
+
+```mermaid
+flowchart LR
+    subgraph AT["Audio thread (real-time)"]
+        IN[Input] --> FB["Notch filter bank<br/>8 RBJ peaking-cut biquads"]
+        FB --> GD["Safety gain dip<br/>(optional)"]
+        GD --> OUT[Output]
+        IN -- copy --> FIFO[("Lock-free FIFO<br/>32768 samples")]
+    end
+    subgraph BT["Analysis thread"]
+        FIFO --> SA["Spectrum analyser<br/>4096-pt FFT, Hann, 75% overlap"]
+        SA --> DET["Feedback detector<br/>peak tracking, 6 tests,<br/>emergency path"]
+        DET --> PL["Notch planner<br/>8 slots, depths, modes"]
+        PL <--> MC[Music self-check]
+    end
+    PL -- atomic targets --> FB
+    PL -- atomic flag --> GD
+    BT -- snapshot under mutex --> GUI["Editor (max 30 fps)"]
+```
+
+The audio thread does only three things: it copies the input into a lock-free `juce::AbstractFifo`, runs the filter bank, and (optionally) applies the gain dip. It never allocates, locks, logs or waits. A background thread drains the FIFO in 1024-sample chunks and does everything else. The resulting notch targets (frequency, depth and Q per slot) are published through atomics, which the audio thread reads at the start of each block. The GUI reads a snapshot of the detector state under a mutex that the audio thread never touches. GUI and host actions (lock, clear, project restore) are passed to the analysis thread as atomic request flags, so only one thread ever modifies the planner.
+
+The analysis sees the input **before** the notches. This is deliberate and essential for the music self-check (below).
+
+The detector, planner and controller in `Source/DSP/` are plain C++ with no plugin code, so the command-line test tool runs exactly the same code as the plugin.
+
+### 1. Spectrum analysis
+
+- 4096-point FFT with a Hann window, and a new frame every 1024 samples (75 % overlap). At 48 kHz that gives about 47 frames per second, with bins every 11.7 Hz.
+- Magnitudes are in dBFS, calibrated so that a full-scale sine reads about 0 dB.
+- Each spectral peak's frequency is refined with **parabolic interpolation** over the log-magnitudes of the three bins around it. This is accurate to about 0.2 Hz on the test signals, so a Q-40 notch lands squarely on the tone.
+
+### 2. Peak tracking
+
+In each frame, local maxima that stand out from their surroundings become *candidates*. A candidate is matched to an existing *track* if it lies within 1.5 bins of it, and a track survives up to 3 frames without a match. Each track keeps a 128-frame history (about 2.7 s) of level, interpolated frequency, sharpness and harmonic evidence. Every decision is made on a track's history, never on a single frame.
+
+**Sharpness** is the peak-to-neighbour ratio (PNR): the peak level minus the *median* level of the bins 3 to 20 bins away on either side. Using the median skips the peak's own main lobe and isn't fooled by other nearby peaks.
+
+### 3. The six tests (normal path)
+
+A track counts as feedback only when all of these hold over its persistence window (Persistence × 0.7 in Ring-out, × 1.5 in Live):
+
+| # | Test | Why | Threshold |
+|---|---|---|---|
+| 1 | **Persistent** | Feedback doesn't come and go | present in ≥ 80 % (Ring-out) / 90 % (Live) of frames |
+| 2 | **Not an overtone of a louder tone** | Clipped feedback creates distortion products at 2f, 3f, … | no sharp peak (PNR ≥ 25 dB) that is ≥ 6 dB louder at f/2 … f/8 |
+| 3 | **Sharp** | Feedback is a single pure sinusoid | mean PNR ≥ 12–24 dB depending on Sensitivity, −3 dB in Ring-out, +3 dB in Live |
+| 4 | **No harmonics** | Sung, played and keyboard notes have harmonic series | harmonic evidence in ≤ 15 % of frames |
+| 5 | **Steady pitch** | Vibrato and glides move; feedback is locked to the room | frequency spread ≤ 0.8 bin (Live) / 1.2 bin (Ring-out) |
+| 6 | **Not fading, and smooth** | Notes decay; feedback holds or grows | linear-regression slope ≥ −2 dB/s (Live) / −4 dB/s (Ring-out) over the whole window **and** over its recent half, with an RMS residual about the trend ≤ 2.5 / 3.5 dB |
+
+**Harmonic evidence** (test 4) means a real local maximum, within about ±0.4 bin, at 2f or 3f, or the peak being overtone *n* (up to 16) of a note at f/n, confirmed by an adjacent partial plus one more. Requiring genuine local maxima at precise positions stops broadband noise from "finding" harmonics everywhere.
+
+The detector records which test rejected each track, so `FeedbackFinderCLI analyse --debug <Hz>` can explain, frame by frame, why something was or wasn't detected.
+
+### 4. The emergency path (runaway howls)
+
+The normal path needs a full persistence window of evidence (roughly 0.2–0.45 s) and then deepens notches gently. That suits slowly building feedback, but it is far too slow for a fader shove, where a howl goes from silence to full scale in about 0.1 s. So a separate check runs alongside it, and marks a track **runaway** when either of these is true:
+
+- **Exponential growth.** Above unity loop gain, feedback grows by a constant number of dB per unit time, so it looks for:
+  - at least 3 consecutive frames, each rising ≥ 2 dB (about 90 dB/s);
+  - the last three rises within a 2:1 ratio of each other (steady growth, not a lumpy note attack);
+  - pitch locked to within 0.12 bin per frame;
+  - a total rise of ≥ 15 dB, ending ≥ 10 dB above anything that frequency did recently. This uses a per-bin peak hold decaying at 8 dB/s, so a note re-attacking after a dip doesn't count;
+  - PNR ≥ 20 dB.
+- **Already saturated.** The howl is already at full level by the time analysis catches it: above −12 dBFS, level within 2 dB and pitch within 0.5 bin for 0.2 s, mean PNR ≥ 35 dB, and harmonics only at 3f. Clipping produces odd harmonics, while voices, flutes and organs always have a strong 2f.
+
+A runaway track's harmonics are treated as distortion rather than as evidence of music, and the track stays in the emergency state while it is within 10 dB of its loudest level.
+
+### 5. Notch planning
+
+`NotchPlanner` owns the 8 slots and turns detections into notches:
+
+- **Normal detection**: a new notch starts at −3 dB and deepens 3 dB at a time (every 0.25 s in Ring-out, 0.6 s in Live) down to **Max depth**. If the tone is still growing (≥ 3 dB/s) at Max depth, it may continue towards Emergency depth.
+- **Emergency detection**: a new notch starts at −6 dB and deepens 6 dB every 0.1 s, down to **Emergency depth**.
+- **Merging**: a detection within an existing notch's bandwidth (f/Q) deepens that notch instead of creating another, so overlapping notches can never stack beyond the limit.
+- **Emergency relax**: 4 s after the last emergency detection, any notch deeper than Max depth relaxes back at 2 dB/s. This applies in every mode, even to locked notches, so a one-off accident doesn't leave a permanent −30 dB hole.
+- **Live release**: a floating notch starts recovering 5 s after its feedback stops, reaches 0 dB after the Release time, and is then freed.
+- **Slots full**: Live mode replaces the shallowest floating notch. Ring-out mode never replaces anything.
+
+### 6. The music self-check (closed-loop verification)
+
+This is the most important safeguard for sound quality. Real feedback circulates through the speaker → room → mic loop, so cutting it *also reduces it at the input*. A sustained note from a singer or instrument doesn't circulate, so its level at the input stays the same however deep the notch goes. Because the analysis sees the signal before the notches, the controller can test every notch it has made:
+
+> If, at least 1.5 s after it was created, a notch has been deepened by ≥ 6 dB and hasn't changed for 0.5 s, and the input level at its frequency is still within ±3 dB of the level when the notch was created, then the notch is having no effect. It must be on music, so it is removed and that frequency is ignored for 30 s.
+
+A notch whose input level has dropped by 6 dB or more is marked *confirmed* and isn't checked again. Very loud tones (above −15 dBFS) are exempt, because saturated feedback can also look steady. Notches the user locked, or that were restored from a saved project, are never removed. The check runs in Ring-out and Live, and is suspended in Freeze.
+
+### 7. The notch filter bank
+
+- 8 RBJ "peaking EQ" biquads with negative gain, applied to every channel. They run in transposed direct form II with **double-precision state**, which matters for very narrow low-frequency notches, where single precision drifts.
+- Targets are smoothed with one-pole glides: gain about 60 ms, frequency about 50 ms, Q about 100 ms. Coefficients are recalculated every 32 samples, a balance between smoothness and CPU cost.
+- When a slot is reassigned to a distant frequency (more than 1 % away), the old notch fades out to 0 dB, the frequency jumps while the filter is silent, and the new notch fades in. A notch never audibly sweeps across the spectrum.
+- Gains are clamped to ≤ 0 dB, and a negative-gain peaking filter can only cut, so the bank can never make anything louder. A slot at 0 dB is bypassed entirely.
+- The audio thread clamps every requested depth again, to no deeper than the deeper of Max depth and Emergency depth, so nothing upstream can exceed the user's limits.
+
+### 8. The safety gain dip
+
+Optional, and off by default. While an emergency detection is less than 0.25 s old, the output is ducked by up to 6 dB, with an attack of about 30 ms and a release of about 1.5 s, smoothed in the linear-gain domain to avoid zipper noise. It buys the notches time against the most violent howls. In the room simulator it cuts the audible duration of a clipped +16 dB howl from about 1.25 s to about 0.5 s.
+
+### State
+
+All parameters live in a JUCE `AudioProcessorValueTreeState`. The notches (frequency, depth, lock) are saved as part of the plugin state, so they come back with the project. Restored depths are clamped to the normal Max depth.
+
+---
+
+## Testing and validation
+
+Whether the plugin "stops a howl without hurting the music" can't be tested on real hardware in CI. So the project includes a command-line tool, **FeedbackFinderCLI**, that runs the plugin's own DSP code against generated and simulated audio.
+
+```powershell
+.\build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe selftest
+```
+
+`selftest` generates the test signals, runs every check in both modes and at both sample rates (44.1 and 48 kHz), and exits non-zero if any check fails. CI runs it on Windows and macOS on every push.
+
+### Generated test signals
+
+| Signal | Content | Expected |
+|---|---|---|
+| `feedback_growing` | 2512.3 Hz sine growing 8 dB/s from −50 dBFS | caught within 2.5 s, at the exact frequency |
+| `feedback_low` | 187.4 Hz growing sine | caught |
+| `musical_notes` | sung notes with vibrato, decaying keyboard notes, steady organ notes | nothing detected |
+| `sine_in_music` | random chords, bass and loud noise, with a 1150 Hz tone growing underneath | only 1150 Hz, within 3 s |
+| `sine_on_harmonic` | the same, with the tone at exactly 5 × a note in the music | caught (a hard case) |
+| `music_bed` | a 30 s band mix: bass, pads, a choir with vibrato, piano with long tails, a nearly pure flute with some straight-held notes | nothing detected |
+
+### Closed-loop room simulator
+
+Analysing a WAV can't show whether a notch *stops* feedback: in a recording, the feedback keeps growing whatever you do. So the tool also simulates the acoustic loop, sample by sample. The model has:
+- two room resonances (2480 Hz and 790 Hz, Q 15);
+- a 10 ms speaker-to-mic delay;
+- broadband reflections, which produce comb-filter teeth about every 100 Hz;
+- optional preamp hard clipping;
+- a `tanh` power amp.
+
+The plugin's controller and filter bank sit inside the loop, mirroring `processBlock` exactly.
+
+`FeedbackFinderCLI stress [live] [scenario] [--dip] [--emax <dB>]` runs each scenario with and without the plugin, and writes WAVs you can listen to.
+
+| Scenario | What happens | Without the plugin | With it (defaults) |
+|---|---|---|---|
+| `jump` | +12 dB fader shove | howls indefinitely | under control in **0.35 s** |
+| `jumpclip` | +16 dB shove with input clipping | howls indefinitely | under control in **1.25 s** (about 0.5 s with the gain dip) |
+| `jumpback` | +16 dB for 4 s, then back down | howls for 4 s | controlled, and the emergency depth relaxes back to Max depth afterwards |
+| `rising` | loop gain 0.3 → 1.7 over 30 s | howls | each ring caught within 1 s |
+| `hot` | loop gain 0.3 → 2.5, with clipping | howls | each ring caught within 1 s |
+| `drift` | the resonance wanders ±60 Hz | howls | followed and caught within 1 s |
+| `music` | a band playing while the loop gain rises | howls | feedback caught, **no notches on the music** |
+
+Before the emergency path existed, `jump` and `jumpclip` howled for the full 16 s of the test, and in Ring-out the `music` scenario got a false −12 dB notch on a chord note.
+
+### False-positive sweep
+
+`FeedbackFinderCLI musicsweep 30` generates 30 different random band mixes and runs each one through both modes at both sample rates. The result is **120 runs (an hour of music) with 0 false detections**. Each time this sweep found a false positive during development, the mix was saved, the failing rule was diagnosed with `--debug`, and the rule was tightened without slowing down the real-feedback cases.
+
+### Other tools
+
+| Command | Purpose |
+|---|---|
+| `analyse <file.wav> [--mode ringout] [--debug <Hz>]` | Analyse any recording (mono or stereo, 44.1 or 48 kHz) and print detections, or a frame-by-frame explanation for one frequency |
+| `loopsim [live]` | The basic closed-loop simulation (slowly rising gain) |
+| `enginetest <file.wav>` | Run a file through the plugin's real threaded engine, exactly as in a DAW |
+| `statetest` | Save/restore, lock, clear and Freeze across threads, including saving a project right after loading it |
+| `peaks <file.wav> <seconds>` | The 12 strongest spectral peaks at a given moment |
+
+---
+
+## Building from source
+
+You need **CMake 3.22+**, **Git** and a C++17 compiler. CMake downloads JUCE 8.0.4 automatically (`FetchContent`). The first build takes about 5–10 minutes.
+
+### Windows (Visual Studio 2022)
+
+Install the tools if needed. Visual Studio needs the **Desktop development with C++** workload:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id Kitware.CMake -e
+winget install --id Microsoft.VisualStudio.2022.Community -e --override "--add Microsoft.VisualStudio.Workload.NativeDesktop --includeRecommended --passive --wait"
+```
+
+Then, from the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Outputs:
+- `build\FeedbackFinder_artefacts\Release\VST3\Feedback Finder.vst3`
+- `build\FeedbackFinder_artefacts\Release\Standalone\Feedback Finder.exe`
+- `build\FeedbackFinderCLI_artefacts\Release\FeedbackFinderCLI.exe`
+
+### macOS (Xcode command-line tools)
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+This builds a universal (x86_64 + arm64), ad-hoc-signed binary for macOS 10.13 and later. The Standalone app asks for microphone access with its own message.
+
+### Continuous integration
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml) runs on every push and pull request:
+
+1. **Windows**: build, run `selftest` and `statetest`, and upload the VST3.
+2. **macOS**: build the universal binary; verify both architectures (`lipo`), the minimum OS version (`otool`) and the signature (`codesign --verify`); run `selftest` and `statetest`; and upload the bundle as a tar, which keeps the executable bit.
+3. **Merge**: copy the Windows binary into the Mac bundle, re-sign it, and publish **FeedbackFinder-VST3-mac-win.zip**.
+
+To combine a downloaded Mac build with a local Windows build:
 
 ```powershell
 .\merge-vst3.ps1 -Mac "$HOME\Downloads\FeedbackFinder-VST3-mac-win.zip"
 ```
 
-This writes `dist\Feedback Finder.vst3` and `dist\FeedbackFinder-VST3-mac-win.zip`. The Mac half must come from a build of the *same* code; push your changes and download the new cloud build first.
+---
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `Source/DSP/SpectrumAnalyser.h` | Windowed FFT → dBFS magnitude frames |
+| `Source/DSP/FeedbackDetector.*` | Peak tracking, the six tests, the emergency path, the overtone check |
+| `Source/DSP/NotchPlanner.*` | The 8 notch slots: creation, deepening, merging, release, emergency relax, ignore list |
+| `Source/DSP/FeedbackController.h` | Ties analyser → detector → planner together and runs the music self-check |
+| `Source/DSP/NotchFilterBank.h` | Real-time, click-free biquad bank |
+| `Source/DSP/SafetyGainDip.h` | The optional emergency duck |
+| `Source/Plugin/` | JUCE processor, analysis thread and FIFO (`AnalysisEngine`), editor, spectrum display, detection panel |
+| `Tools/FeedbackFinderCLI/` | Test signals, room simulator, stress scenarios, self-test |
+| `docs/design-brief.md` | The original requirements the project was built against |
+
+The project is about 5,000 lines of C++.
+
+---
+
+## Limitations
+
+- Notch filters only help up to a point. If the system's gain is far above the feedback threshold, the howl simply moves to the next frequency. Automatic notching buys a few dB of extra gain before feedback, but it can't replace good mic and speaker placement.
+- The detector has been tuned and validated on synthetic signals and a simulated room, and is now being tested with live microphones. Every room and every band is different: start with the defaults, ring out carefully, and keep a hand on the fader.
+- The FFT's 11.7 Hz resolution makes it harder to separate low-frequency feedback from bass notes, so feedback below about 150 Hz is caught more slowly.
+- The Mac build isn't notarized by Apple, so it needs the one-time `xattr` command above. VST3 and Standalone only: no AU or AAX.
+
+---
+
+## License and credits
+
+Feedback Finder is released under the **GNU Affero General Public License v3.0**; see [LICENSE](LICENSE). It is built with [JUCE](https://juce.com), which is also available under the AGPLv3 (or a commercial license), and with the Steinberg VST3 SDK as bundled by JUCE. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+Designed, tested and tuned by Isaac Akurunwa, with AI pair-programming assistance from Claude Code (Anthropic). The original design brief is in [docs/design-brief.md](docs/design-brief.md).
